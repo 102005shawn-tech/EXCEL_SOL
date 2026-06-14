@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Excel 複製貼上自動生成折線圖工具</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+    body { font-family: 'Noto Sans TC', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800">
+
+  <header class="bg-gradient-to-r from-indigo-800 to-purple-900 text-white py-5 px-8 shadow-md">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row justify-between items-center gap-4">
+      <div>
+        <h1 class="text-xl md:text-2xl font-bold tracking-wide flex items-center gap-3">
+          <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
+          Excel 貼上即畫！自動折線圖產生器
+        </h1>
+        <p class="text-indigo-200 text-sm mt-1">
+          可直接貼上任何 Excel 數據。下方按鈕已為您內建最新上傳的「本期淨利」與「流動負債」數據。
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2 justify-center">
+        <button onclick="loadSample(4)" class="bg-amber-500 hover:bg-amber-600 text-slate-900 px-3 py-1.5 rounded text-xs font-bold transition-colors shadow">
+          📊 觀看：本期淨利 (千元原檔)
+        </button>
+        <button onclick="loadSample(5)" class="bg-purple-600 hover:bg-purple-500 text-white px-3 py-1.5 rounded text-xs font-bold transition-colors shadow">
+          📊 觀看：流動負債 (千元原檔)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto p-4 md:p-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      
+      <section class="lg:col-span-5 flex flex-col gap-6">
+        
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+          <h2 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-paste text-indigo-600"></i>
+            第一步：請在此貼上 Excel 原始數據
+          </h2>
+          <textarea 
+            id="paste-area" 
+            class="w-full h-44 p-4 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:bg-white focus:border-indigo-500 focus:outline-none transition-all resize-none"
+            placeholder="請從 Excel 複製含有欄位名稱與數值的儲存格，並在此處按 Ctrl + V 貼上..."
+            oninput="processPastedData()"
+          ></textarea>
+          
+          <div class="mt-3 flex flex-wrap justify-between items-center gap-3 pt-3 border-t border-slate-100">
+            <div class="flex items-center gap-2">
+              <label for="scale-select" class="text-xs font-bold text-slate-600 flex items-center gap-1">
+                <i class="fa-solid fa-calculator text-indigo-600"></i>
+                自動縮小單位為:
+              </label>
+              <select 
+                id="scale-select" 
+                onchange="processPastedData()" 
+                class="text-xs border border-slate-200 rounded px-2.5 py-1.5 text-slate-700 bg-white font-medium focus:outline-none focus:border-indigo-500 cursor-pointer shadow-sm"
+              >
+                <option value="1">保持原始數值</option>
+                <option value="1000">縮小為「千倍」</option>
+                <option value="10000">縮小為「萬倍」</option>
+                <option value="1000000">從「千元」換算為「億元」(/100,000)</option>
+              </select>
+            </div>
+            <button onclick="clearAll()" class="text-xs text-rose-500 hover:text-rose-700 font-medium flex items-center gap-1">
+              <i class="fa-solid fa-trash-can"></i> 清空
+            </button>
+          </div>
+          
+          <div class="mt-3 text-left">
+            <span id="status-msg" class="text-xs font-medium text-emerald-600">
+              <i class="fa-solid fa-circle-check"></i> 已載入數據
+            </span>
+          </div>
+        </div>
+
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex-1">
+          <h2 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-table-list text-indigo-600"></i>
+            自動換算後的數據表 (預覽)
+          </h2>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-64 overflow-y-auto">
+            <table class="w-full text-xs text-left">
+              <thead id="preview-thead" class="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold sticky top-0">
+                </thead>
+              <tbody id="preview-tbody" class="divide-y divide-slate-100 text-slate-600 font-mono">
+                </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="lg:col-span-7 bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between">
+        <div>
+          <div class="flex justify-between items-center mb-6">
+            <div class="flex items-center gap-3">
+              <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-chart-line text-indigo-600"></i>
+                第二步：右側自動生成折線圖
+              </h2>
+            </div>
+            <input 
+              type="text" 
+              id="chart-title-input" 
+              value="財務趨勢分析圖" 
+              class="text-sm border border-slate-200 rounded px-3 py-1 text-slate-700 focus:outline-none focus:border-indigo-500 font-medium w-48 md:w-64"
+              oninput="updateChartTitle()"
+              placeholder="自訂圖表標題..."
+            />
+          </div>
+          
+          <div class="relative w-full h-[450px] flex items-center justify-center bg-slate-50 rounded-xl p-2 border border-dashed border-slate-200">
+            <canvas id="autoChart"></canvas>
+          </div>
+        </div>
+
+        <div class="mt-4 text-xs text-slate-400 italic text-center">
+          * 提示：若各家公司金額級距相差太大（例如聯強的流動負債非常高），在同張圖中會拉高 Y 軸，這是正常現象喔。
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    // 範例 4：本期淨利數據 (千元原檔字串)
+    const sampleNetProfit = "評估指標\t110年\t111年\t112年\t113年\t114年\n崇越科技\t2,300,960\t3,075,175\t2,852,914\t3,665,091\t4,192,029\n燦坤實業\t682,751\t487,414\t338,829\t373,283\t425,715\n增你強\t-1,933,707\t2,783,865\t3,767,114\t-641,363\t-1,141,532\n全國電子\t625,000\t583,419\t509,053\t447,713\t366,627\n聯強國際\t3,195,242\t2,659,433\t2,389,838\t7,468,426\t2,999,017";
+    
+    // 範例 5：流動負債數據 (千元原檔字串)
+    const sampleLiabilities = "評估指標\t110年\t111年\t112年\t113年\t114年\n崇越科技\t11,510,093\t14,148,591\t12,727,225\t14,953,877\t17,589,402\n燦坤實業\t8,918,851\t8,366,357\t8,247,404\t8,114,833\t8,272,328\n增你強\t11,940,432\t10,030,229\t7,720,296\t9,410,234\t11,043,622\n全國電子\t4,148,117\t3,631,243\t3,571,167\t3,758,096\t3,388,233\n聯強國際\t129,393,889\t123,370,566\t110,795,071\t116,583,203\t117,635,002";
+
+    let chartInstance = null;
+    const colors = [
+      'rgb(59, 130, 246)', 'rgb(245, 158, 11)', 'rgb(16, 185, 129)',
+      'rgb(239, 68, 68)', 'rgb(139, 92, 246)', 'rgb(236, 72, 153)'
+    ];
+
+    window.onload = function() {
+      // 預設直接開本期淨利並直接轉成「億元」
+      loadSample(4);
+    };
+
+    function loadSample(num) {
+      if(num === 4) {
+        document.getElementById('paste-area').value = sampleNetProfit;
+        document.getElementById('scale-select').value = "1000000"; // 原千元，除以100萬 = 億元
+        document.getElementById('chart-title-input').value = "各公司本期淨利趨勢圖";
+      } else if(num === 5) {
+        document.getElementById('paste-area').value = sampleLiabilities;
+        document.getElementById('scale-select').value = "1000000"; // 轉億元
+        document.getElementById('chart-title-input').value = "各公司流動負債趨勢圖";
+      }
+      processPastedData();
+    }
+
+    function clearAll() {
+      document.getElementById('paste-area').value = '';
+      document.getElementById('preview-thead').innerHTML = '';
+      document.getElementById('preview-tbody').innerHTML = '';
+      document.getElementById('status-msg').innerHTML = '<span class="text-amber-600"><i class="fa-solid fa-triangle-exclamation"></i> 等待貼上數據...</span>';
+      if(chartInstance) {
+        chartInstance.destroy();
+        chartInstance = null;
+      }
+    }
+
+    function processPastedData() {
+      const rawText = document.getElementById('paste-area').value.trim();
+      const statusMsg = document.getElementById('status-msg');
+      const scale = parseFloat(document.getElementById('scale-select').value) || 1;
+      
+      if (!rawText) return;
+
+      const rows = rawText.split(/\r?\n/).map(row => {
+        return row.split(/\t|,/).map(cell => cell.trim());
+      }).filter(row => row.length > 0 && row.some(cell => cell !== ''));
+
+      if (rows.length < 2) {
+        statusMsg.innerHTML = '<span class="text-rose-500"><i class="fa-solid fa-xmark"></i> 格式錯誤</span>';
+        return;
+      }
+
+      const headers = rows[0];
+      const xLabels = headers.slice(1);
+
+      const parsedCompanies = [];
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        const companyName = row[0] || `項目 ${i}`;
+        const values = row.slice(1).map(val => {
+          if (val === '' || val === '-' || val === undefined) return null;
+          // 清理千分位與字元
+          const cleanVal = val.replace(/[^\d.-]/g, '');
+          const num = parseFloat(cleanVal);
+          if (isNaN(num)) return null;
+          
+          // 換算處理
+          return Number((num / scale).toFixed(2));
+        });
+        
+        parsedCompanies.push({ name: companyName, values: values });
+      }
+
+      let unitLabel = "原始數值";
+      if(scale === 1000000) unitLabel = "億元";
+      else if(scale === 10000) unitLabel = "萬元";
+      else if(scale === 1000) unitLabel = "千元/千倍";
+
+      statusMsg.innerHTML = `<span class="text-emerald-600"><i class="fa-solid fa-circle-check"></i> 解析成功！當前單位換算：${unitLabel}</span>`;
+
+      renderPreviewTable(headers, parsedCompanies);
+      renderOrUpdateChart(xLabels, parsedCompanies, unitLabel);
+    }
+
+    function renderPreviewTable(headers, companies) {
+      const thead = document.getElementById('preview-thead');
+      const tbody = document.getElementById('preview-tbody');
+      thead.innerHTML = ''; tbody.innerHTML = '';
+
+      const trHead = document.createElement('tr');
+      headers.forEach(h => {
+        const th = document.createElement('th');
+        th.className = "py-2 px-3 border-r border-slate-200 text-center";
+        th.innerText = h;
+        trHead.appendChild(th);
+      });
+      thead.appendChild(trHead);
+
+      companies.forEach((comp, idx) => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50";
+
+        const tdName = document.createElement('td');
+        tdName.className = "py-2 px-3 font-semibold text-slate-900 border-r border-slate-200";
+        tdName.innerHTML = `<span class="inline-block w-2 h-2 rounded-full mr-1.5" style="background-color: ${colors[idx % colors.length]}"></span>${comp.name}`;
+        tr.appendChild(tdName);
+
+        comp.values.forEach(val => {
+          const tdVal = document.createElement('td');
+          tdVal.className = "py-2 px-3 text-right border-r border-slate-200 font-mono";
+          tdVal.innerText = val === null ? '-' : val.toLocaleString(undefined, { minimumFractionDigits: 2 });
+          tr.appendChild(tdVal);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderOrUpdateChart(xLabels, companies, unitLabel) {
+      const ctx = document.getElementById('autoChart').getContext('2d');
+
+      const datasets = companies.map((comp, index) => ({
+        label: comp.name,
+        data: comp.values,
+        borderColor: colors[index % colors.length],
+        backgroundColor: colors[index % colors.length],
+        tension: 0.1,
+        borderWidth: 2.5,
+        pointRadius: 4,
+        spanGaps: true
+      }));
+
+      if (chartInstance) {
+        chartInstance.data.labels = xLabels;
+        chartInstance.data.datasets = datasets;
+        chartInstance.options.scales.y.title.text = `金額 (${unitLabel})`;
+        chartInstance.update();
+      } else {
+        chartInstance = new Chart(ctx, {
+          type: 'line',
+          data: { labels: xLabels, datasets: datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'bottom', labels: { font: { family: 'Noto Sans TC' } } }
+            },
+            scales: {
+              y: {
+                grid: { color: '#f1f5f9' },
+                title: { display: true, text: `金額 (${unitLabel})`, font: { size: 12, weight: 'bold', family: 'Noto Sans TC' } }
+              },
+              x: { grid: { display: false } }
+            }
+          }
+        });
+      }
+    }
+
+    function updateChartTitle() {
+      if(chartInstance) chartInstance.update();
+    }
+  </script>
+</body>
+</html>
